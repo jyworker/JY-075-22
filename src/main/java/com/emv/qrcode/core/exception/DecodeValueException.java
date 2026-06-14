@@ -38,6 +38,12 @@ public class DecodeValueException extends PresentedModeException {
     this.value = value;
   }
 
+  public DecodeValueException(final String message, final Throwable cause) {
+    super(message);
+    this.value = null;
+    this.initCause(cause);
+  }
+
   /**
    * Returns the invalid value that caused this exception.
    *

@@ -26,6 +26,8 @@ import java.util.NoSuchElementException;
 
 import org.junit.jupiter.api.Test;
 
+import com.emv.qrcode.core.exception.DecodeValueException;
+
 public class DecodeMpmIteratorTest {
 
   @Test
@@ -57,6 +59,19 @@ public class DecodeMpmIteratorTest {
 
     assertThat(throwable).isInstanceOf(NoSuchElementException.class);
 
+  }
+
+  @Test
+  public void testFailParseWhenMissingCrcField() {
+    final String encoded = "00020101021102160004hoge0104abcd520441115303156540523.7255020256035005802CN5914BEST TRANSPORT6007BEIJING6107123456762950105123450205678900305098760405543210505abcde0605fghij0705klmno0805pqres0903tuv1004abcd5004ijkl64280002ZH0102北京0204最佳运输0304abcd65020080320016A01122334499887707081234567863";
+
+    final DecodeMpmIterator decodeIterator = new DecodeMpmIterator(encoded);
+
+    final Throwable throwable = catchThrowable(() -> decodeIterator.forEachRemaining(stub -> {}));
+
+    assertThat(throwable).isInstanceOf(DecodeValueException.class);
+    assertThat(throwable.getMessage()).isEqualTo("Missing required CRC field (tag '63')");
+    assertThat(throwable.getCause()).isInstanceOf(StringIndexOutOfBoundsException.class);
   }
 
 }

@@ -20,6 +20,7 @@ import java.util.Iterator;
 import java.util.NoSuchElementException;
 import java.util.function.Consumer;
 
+import com.emv.qrcode.core.exception.DecodeValueException;
 import com.emv.qrcode.core.utils.TLVUtils;
 
 // @formatter:off
@@ -55,9 +56,12 @@ final class DecodeMpmIterator implements Iterator<String> {
       return false;
     }
 
-    final Integer valueLength = TLVUtils.valueOfLength(source, current);
-
-    return current + TLVUtils.ID_WORD_COUNT + TLVUtils.VALUE_LENGTH_WORD_COUNT + valueLength <= max;
+    try {
+      final Integer valueLength = TLVUtils.valueOfLength(source, current);
+      return current + TLVUtils.ID_WORD_COUNT + TLVUtils.VALUE_LENGTH_WORD_COUNT + valueLength <= max;
+    } catch (final StringIndexOutOfBoundsException e) {
+      throw new DecodeValueException("Missing required CRC field (tag '63')", e);
+    }
   }
 
   @Override
@@ -74,11 +78,13 @@ final class DecodeMpmIterator implements Iterator<String> {
       throw new NoSuchElementException();
     }
 
-    final String value = TLVUtils.chunk(source, current);
-
-    current += value.length();
-
-    return value;
+    try {
+      final String value = TLVUtils.chunk(source, current);
+      current += value.length();
+      return value;
+    } catch (final StringIndexOutOfBoundsException e) {
+      throw new DecodeValueException("Missing required CRC field (tag '63')", e);
+    }
   }
 
 }

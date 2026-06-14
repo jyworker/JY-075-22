@@ -1,0 +1,115 @@
+# 修复 DecodeMpmIterator 越界访问问题
+
+> **Workspace:** /home/jiangyong/ws/bytedance/solo0601/JY-075/JY-075-22
+
+---
+
+**User**
+
+修复  DecodeMpmIterator  在输入字符串末尾缺少 CRC 字段（tag  "63" ）时，因越界访问抛出  StringIndexOutOfBoundsException  而非业务异常的问题，应在迭代器中捕获并包装为  DecodeValueException ，错误信息中说明缺少必填 CRC 字段。
+
+**Assistant**
+
+### Relevant Code Snippets
+1. /home/jiangyong/ws/bytedance/solo0601/JY-075/JY-075-22/src/main/java/com/emv/qrcode/decoder/mpm/DecodeMpmIterator.java:L32-L100
+  — This file contains the main implementation of the DecodeMpmIterator class, including its constructor and iterator methods.
+2. /home/jiangyong/ws/bytedance/solo0601/JY-075/JY-075-22/src/main/java/com/emv/qrcode/decoder/mpm/DecodeMpmIterator.java:L41-L50
+  — This section includes the documentation and constructor definition for the DecodeMpmIterator class.
+3. /home/jiangyong/ws/bytedance/solo0601/JY-075/JY-075-22/src/main/java/com/emv/qrcode/decoder/mpm/DecodeMpmIterator.java:L51-L70
+  — This section shows the implementation of the DecodeMpmIterator constructor and the initial setup of the iterator state.
+4. /home/jiangyong/ws/bytedance/solo0601/JY-075/JY-075-22/src/main/java/com/emv/qrcode/decoder/mpm/DecodeMpmIterator.java:L70-L100
+  — This section contains the implementation of the iterator's hasNext() and next() methods.
+
+
+### Relevant Code Snippets
+1. /home/jiangyong/ws/bytedance/solo0601/JY-075/JY-075-22/src/main/java/com/emv/qrcode/core/exception/DecodeValueException.java:L25-L40
+  — This file contains the definition of the DecodeValueException class, which extends PresentedModeException and is used to indicate errors during value decoding operations.
+
+2. /home/jiangyong/ws/bytedance/solo0601/JY-075/JY-075-22/src/main/java/com/emv/qrcode/core/exception/DecodeValueException.java:L32-L36
+  — This shows the constructor of DecodeValueException that accepts an invalid value string, used for creating instances when decoding fails.
+
+### Relevant Code Snippets
+1. /home/jiangyong/ws/bytedance/solo0601/JY-075/JY-075-22/src/main/java/com/emv/qrcode/core/exception/PresentedModeException.java:L1-L30
+  — This file contains the definition of the PresentedModeException class, which is a custom exception used in the EMV QR code decoding library. The class extends Exception and includes constructors for creating exceptions with or without a message and cause.
+
+2. /home/jiangyong/ws/bytedance/solo0601/JY-075/JY-075-22/src/main/java/com/emv/qrcode/core/exception/PresentedModeException.java:L1-L30
+  — The PresentedModeException class is defined with necessary constructors and inherits from Exception, making it suitable for handling specific errors related to QR code presented modes in the EMV context.
+
+现在让我看看 `DecodeMpmIterator` 是如何使用的，特别是针对 CRC 标签 "63"，以便更好地理解上下文：
+
+现在我来读取 `DecoderMpm` 以了解迭代器是如何使用的，并读取现有测试：
+
+现在我对问题有了清晰的了解。让我来规划修复方案：
+
+**步骤 1：为 `DecodeValueException` 添加一个 `(message, cause)` 构造函数。**
+
+现有的构造函数只接受一个 `value` 参数，并硬编码了一条关于十六进制字符范围的消息。我需要一个新的构造函数，它接受一个自定义的消息和原因，用于“缺少 CRC 字段”的情况。由于 `PresentedModeException` 没有 `(String, Throwable)` 构造函数，我将使用 `initCause()`。
+
+**步骤 2: 修改 `DecodeMpmIterator` 以捕获 `StringIndexOutOfBoundsException` 并将其包装为 `DecodeValueException`。**
+
+问题分析：
+- [hasNext()](file:///home/jiangyong/ws/bytedance/solo0601/JY-075/JY-075-22/src/main/java/com/emv/qrcode/decoder/mpm/DecodeMpmIterator.java#L52-L61) 调用了 `TLVUtils.valueOfLength(source, current)`，该方法执行 `source.substring(start, end)` —— 如果剩余字符串对于标签 + 长度来说太短，这将抛出 `StringIndexOutOfBoundsException`。
+- [next()](file:///home/jiangyong/ws/bytedance/solo0601/JY-075/JY-075-22/src/main/java/com/emv/qrcode/decoder/mpm/DecodeMpmIterator.java#L70-L82) 调用了 `TLVUtils.chunk(source, current)`，该方法也可能在字符串截断时抛出异常。
+
+当 CRC 字段（标签 “63”）缺失时，迭代器会尝试读取超出最后一个完整 TLV 条目的内容，从而触发此越界异常。
+
+现在将 `hasNext()` 方法用 try-catch 块包裹起来：
+
+现在，将 `next()` 方法用 try-catch 块包裹起来：
+
+**步骤 3: 添加一个测试，验证当缺少 `CRC` 字段时，会抛出 `DecodeValueException`。**
+
+我需要添加一个测试用例，其中输入字符串缺少 `CRC` 字段（标签 "63"）。该字符串应是一个有效的 `TLV` 字符串，在结尾没有 `CRC` 块，这样当迭代器尝试读取超出最后一个完整 `TLV` 条目的内容时，将触发 `StringIndexOutOfBoundsException`。
+
+查看现有测试编码字符串，`CRC` 部分是末尾的 `6304C659`。我将移除它来创建一个缺少 `CRC` 的测试。
+
+现在，在类的末尾添加测试用例：
+
+**步骤 4：运行测试以验证修复。**
+
+所有 3 个测试（包括新测试）都通过了。我还会运行完整的测试套件，以确保没有引入其他问题：
+
+看起来输出被截断了，`tee` 在 Maven 仍在运行时没有完全刷新。让我专门运行完整的测试并等待其完成：
+
+所有 251 个测试通过，0 个失败，构建成功。
+
+修复完成。以下是修改的三个文件及其具体变更：
+
+---
+
+### 1. [DecodeValueException](file:///home/jiangyong/ws/bytedance/solo0601/JY-075/JY-075-22/src/main/java/com/emv/qrcode/core/exception/DecodeValueException.java#L41-L45) — 新增 `(message, cause)` 构造函数
+
+原有的构造函数只接受一个 `value` 参数，硬编码了关于 Hex 字符范围的消息，无法表达"缺少必填 CRC 字段"这种语义。新增构造函数允许传入自定义消息和原始异常原因：
+
+```java
+public DecodeValueException(final String message, final Throwable cause) {
+    super(message);
+    this.value = null;
+    this.initCause(cause);
+}
+```
+
+---
+
+### 2. [DecodeMpmIterator](file:///home/jiangyong/ws/bytedance/solo0601/JY-075/JY-075-22/src/main/java/com/emv/qrcode/decoder/mpm/DecodeMpmIterator.java) — 捕获 `StringIndexOutOfBoundsException`
+
+**问题根因**：当输入字符串末尾缺少 CRC 字段（tag `"63"`）时，`TLVUtils.valueOfLength()` 和 `TLVUtils.chunk()` 内部调用 `String.substring()` 会抛出 `StringIndexOutOfBoundsException`，这是一个底层运行时异常，而非业务异常。
+
+**修复方式**：在 [hasNext()](file:///home/jiangyong/ws/bytedance/solo0601/JY-075/JY-075-22/src/main/java/com/emv/qrcode/decoder/mpm/DecodeMpmIterator.java#L59-L64) 和 [next()](file:///home/jiangyong/ws/bytedance/solo0601/JY-075/JY-075-22/src/main/java/com/emv/qrcode/decoder/mpm/DecodeMpmIterator.java#L81-L87) 中用 try-catch 包裹 TLV 解析调用，捕获 `StringIndexOutOfBoundsException` 并包装为 `DecodeValueException`，错误信息明确说明缺少必填 CRC 字段：
+
+```java
+} catch (final StringIndexOutOfBoundsException e) {
+    throw new DecodeValueException("Missing required CRC field (tag '63')", e);
+}
+```
+
+---
+
+### 3. [DecodeMpmIteratorTest](file:///home/jiangyong/ws/bytedance/solo0601/JY-075/JY-075-22/src/test/java/com/emv/qrcode/decoder/mpm/DecodeMpmIteratorTest.java#L64-L75) — 新增测试用例
+
+添加了 `testFailParseWhenMissingCrcField` 测试，使用一个末尾截断了 CRC 值部分的字符串，验证迭代器抛出 `DecodeValueException`（而非 `StringIndexOutOfBoundsException`），且消息包含 `"Missing required CRC field (tag '63')"`，同时原始异常作为 cause 被保留。
+
+全部 251 个测试通过，BUILD SUCCESS。
+
+---
+
